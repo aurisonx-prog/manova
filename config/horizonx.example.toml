@@ -1,0 +1,166 @@
+# HorizonX : exemple de configuration (toutes les valeurs sont celles par defaut).
+# Copier en config/horizonx.toml puis : horizonx run -c config/horizonx.toml
+#
+# Les distances de mouvement sont en "paumes" (1.0 = longueur apparente de la paume) :
+# les memes reglages marchent a 50 cm d'un laptop et a 3 m d'une TV.
+
+mode = "desktop"            # desktop | tv | presentation
+debug_window = true         # fenetre OpenCV de debug
+log_level = "INFO"
+
+[camera]
+index = 0
+width = 640
+height = 480
+fps = 30
+mirror = true               # vue miroir : main vers la droite = curseur vers la droite
+backend = "auto"            # auto | dshow | msmf | v4l2 | avfoundation | any
+fourcc = "MJPG"             # "" = format par defaut du pilote
+zoom = 1.0                  # zoom numerique (>= 1) quand l'utilisateur est loin
+# Peu de lumiere : la webcam allonge l'exposition et tombe a 15 fps ou moins (= latence).
+auto_exposure = true        # false = exposition fixe ci-dessous, la cadence reste stable
+exposure = -6.0             # DirectShow/MSMF : log2 secondes (-6 = 1/64 s, -5 = 1/32 s, -7 = 1/128 s)
+gain = -1.0                 # gain du capteur pour eclaircir une exposition courte ; -1 = pilote
+brightness = -1.0           # luminosite du pilote (souvent 0-64) ; -1 = pilote
+fps_guard = true            # si la camera tombe sous 70 % des fps : exposition fixe + luminosite, automatiquement
+target_brightness = 90.0    # luminosite d'image visee (0-255) par fps_guard
+
+[tracking]
+backend = "auto"            # auto | tasks | legacy
+model_path = ""             # vide = models/hand_landmarker.task
+max_hands = 1
+min_detection = 0.5          # plus bas = la main est retrouvee plus vite
+min_presence = 0.4
+min_tracking = 0.4
+preferred_hand = "any"      # any | right | left
+swap_handedness = false
+
+[poses]
+extended_reach = 1.10
+curled_reach = 0.95
+extended_bend = 80.0
+thumb_max_bend = 55.0
+thumb_out = 0.5
+thumb_vertical = 0.6
+pinch_on = 0.33             # distance pouce-index (en paumes) qui declenche un pincement
+pinch_off = 0.45            # ... qui le relache (hysteresis)
+pinch_min_reach = 0.80
+pinch_tip_ratio = 0.6       # le pouce doit toucher le bout du doigt, pas sa base
+pinch_hold_tip_ratio = 1.0  # pendant le pincement : garde-fous souples, sinon le clic se coupe
+pinch_hold_min_reach = 0.6
+
+[recognizer]
+debounce_s = 0.08
+pinch_debounce_s = 0.05
+lost_s = 0.3
+tap_max_s = 0.4
+tap_max_travel = 0.35
+swipe_poses = ["open_palm"]
+swipe_window_s = 0.3
+swipe_min_dist = 1.6
+swipe_min_speed = 5.0
+swipe_axis_ratio = 1.8
+swipe_cooldown_s = 0.35
+swipe_return_suppress_s = 0.8
+
+[engagement]
+required = true             # false = toujours actif (comportement du prototype 2022)
+pose = "open_palm"
+hold_s = 0.6
+timeout_s = 4.0
+
+[pointer]
+zone = [0.2, 0.15, 0.8, 0.75]   # zone active de l'image (x0, y0, x1, y1), recalculee par la calibration
+min_cutoff = 1.5               # plus bas = plus stable a l'arret, mais plus de retard
+beta = 8.0                     # plus haut = moins de retard en mouvement
+d_cutoff = 1.0
+drag_threshold = 0.25
+release_freeze_s = 0.15
+scroll_deadzone = 0.35
+scroll_gain = 8.0
+
+[quality]                   # indices envoyes a l'app pour l'ecran d'accueil
+too_far = 0.10              # paume plus petite (en hauteur d'image) : "rapprochez-vous"
+too_close = 0.55
+edge_margin = 0.06          # paume trop pres d'un bord de l'image
+min_score = 0.7
+
+[joystick]
+pose = "point"
+deadzone = 0.6
+full_range = 1.8
+initial_delay_s = 0.45
+max_interval_s = 0.35
+min_interval_s = 0.08
+
+# Remappage des gestes : declencheur = commande, ou { command = ..., after = ..., every = ... }.
+# Declencheurs : tap:<pose>, hold:<pose>, repeat:<pose>, start:<pose>, swipe:<left|right|up|down>
+# "none" desactive un geste par defaut. Liste complete : docs/GESTURES.md
+[modes.desktop.bindings]
+
+[modes.tv.bindings]
+# "hold:fist" = { command = "back", after = 0.5 }
+# "swipe:up" = "none"
+
+[modes.presentation.bindings]
+
+[outputs]
+targets = ["desktop"]       # desktop | log | adb | roku | samsung | androidtv | lgwebos (plusieurs possibles)
+
+[outputs.desktop]
+screen = "primary"          # primary | virtual (tous les ecrans)
+hotkey = "<ctrl>+<alt>+h"   # pause/reprise globale ("" pour desactiver)
+pointer_hz = 120            # le curseur glisse entre deux images camera ; 0 = un saut par image
+
+[outputs.desktop.keymap]
+# back = "backspace"        # commande = touche pynput ou caractere
+
+[outputs.adb]
+adb_path = "adb"
+serial = ""                 # ex. "192.168.1.42:5555" (debogage reseau de la TV)
+
+[outputs.roku]
+host = ""
+port = 8060
+
+[outputs.samsung]
+host = ""
+port = 8002
+secure = true
+name = "HorizonX"
+token_file = ""
+
+# Android TV / Google TV sans mode developpeur (protocole Android TV Remote v2), experimental.
+# Dependances : pip install -e ".[tv]". Appairage une fois : horizonx pair androidtv --host IP
+[outputs.androidtv]
+host = ""
+api_port = 6466
+pair_port = 6467
+name = "HorizonX"           # nom affiche sur la TV pendant l'appairage
+cert_file = ""              # certificat client, vide = ~/.horizonx/androidtv-cert.pem
+key_file = ""               # sa cle privee, vide = ~/.horizonx/androidtv-key.pem
+
+# LG webOS (API SSAP), experimental. Appairage : horizonx pair lgwebos --host IP, puis accepter sur la TV
+[outputs.lgwebos]
+host = ""
+key_file = ""               # cle client donnee par la TV, vide = ~/.horizonx/lgwebos-<ip>.key
+pointer = true              # en mode desktop, la main pilote le curseur Magic Remote
+pointer_speed = 1.0         # 1.0 = traverser la zone de la main traverse l'ecran
+
+[server]
+enabled = true
+host = "127.0.0.1"          # une adresse reseau impose un jeton
+port = 8765
+token = ""
+extra_origins = []                  # ex. ["http://localhost:5173"] pour le serveur de dev de l'app
+frame_hz = 30.0
+status_hz = 2.0
+preview_hz = 10.0
+preview_quality = 60
+
+[diagnostics]               # journaux de session, lus avec `horizonx logs`
+enabled = true
+dir = ""                    # "" = dossier logs a cote du fichier de reglages utilisateur
+keep_sessions = 20
+record_landmarks = true     # points de la main seulement, jamais d'image
+metrics_interval_s = 1.0

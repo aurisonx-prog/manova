@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# Node / Tauri
+node_modules/
+# (src-tauri/target and src-tauri/gen are ignored by src-tauri/.gitignore)
+
+# Local data and settings
+recordings/
+*.jsonl
+!tests/fixtures/*.jsonl
+config/horizonx.toml
+.horizonx/

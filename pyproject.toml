@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "horizonx"
+version = "0.1.0"
+description = "Manova (moteur horizonx) - controle gestuel sans contact pour ordinateurs et Smart TV, concu par AurisonX"
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{ name = "AurisonX" }]
+dependencies = [
+    "numpy>=1.24",
+    "opencv-contrib-python>=4.8",
+    "mediapipe>=0.10.14",  # validated on 0.10.14, 0.10.35 and 1.1.1
+    "pynput>=1.7.6",
+    "websockets>=13.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "ruff>=0.6"]
+tv = ["androidtvremote2>=0.3"]  # androidtv output; lgwebos only needs websockets
+
+[project.scripts]
+horizonx = "horizonx.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+horizonx = ["server/*.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-q"
+
+[tool.ruff]
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["F", "E9", "B", "UP", "SIM", "PIE"]
+ignore = [
+    "B027",   # Sink.start/close are optional hooks, empty on purpose
+    "B905",   # zip() over sequences of equal length by construction
+    "SIM105", # explicit try/except/pass kept for readability
+    "SIM115", # long-lived log/recording files closed by their owner
+]

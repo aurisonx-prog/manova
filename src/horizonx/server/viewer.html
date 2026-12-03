@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HorizonX Viewer</title>
+<style>
+  :root { --bg:#0e1116; --panel:#161b22; --text:#e6edf3; --muted:#8b949e; --accent:#58a6ff; --ok:#3fb950; --warn:#d29922; --line:#30363d; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; gap:10px; align-items:center; padding:12px 16px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0 8px 0 0; }
+  .pill { padding:2px 10px; border-radius:999px; background:var(--panel); border:1px solid var(--line); color:var(--muted); }
+  .pill.on { color:var(--ok); border-color:var(--ok); }
+  .pill.warn { color:var(--warn); border-color:var(--warn); }
+  main { display:grid; grid-template-columns:minmax(0,1fr) 320px; gap:16px; padding:16px; }
+  @media (max-width: 860px) { main { grid-template-columns:1fr; } }
+  .stage { position:relative; background:#000; border:1px solid var(--line); border-radius:8px; overflow:hidden; aspect-ratio:4 / 3; }
+  .stage img, .stage canvas { position:absolute; inset:0; width:100%; height:100%; }
+  .stage img { object-fit:cover; opacity:.55; }
+  .pose { position:absolute; left:12px; bottom:12px; font-size:22px; font-weight:600; text-shadow:0 1px 3px #000; }
+  aside { display:flex; flex-direction:column; gap:12px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px; }
+  section h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 8px; }
+  .row { display:flex; gap:6px; flex-wrap:wrap; }
+  button { background:#21262d; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 10px; cursor:pointer; font:inherit; }
+  button.active { border-color:var(--accent); color:var(--accent); }
+  .screen { position:relative; aspect-ratio:16 / 9; background:#0b0f14; border:1px solid var(--line); border-radius:6px; }
+  .cursor { position:absolute; width:12px; height:12px; margin:-6px 0 0 -6px; border-radius:50%; background:var(--accent); display:none; }
+  ol { list-style:none; margin:0; padding:0; max-height:260px; overflow:auto; font-family:ui-monospace, Consolas, monospace; font-size:12px; }
+  li { padding:2px 0; border-bottom:1px dashed #21262d; }
+  li.cmd { color:var(--ok); }
+  .muted { color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>HorizonX</h1>
+  <span id="conn" class="pill warn">connexion…</span>
+  <span id="engaged" class="pill">en veille</span>
+  <span id="mode" class="pill">mode —</span>
+  <span id="fps" class="pill">— fps</span>
+</header>
+<main>
+  <div>
+    <div class="stage" id="stage">
+      <img id="preview" alt="" hidden>
+      <canvas id="canvas" width="640" height="480"></canvas>
+      <div class="pose" id="pose">aucune main</div>
+    </div>
+    <p class="muted">Paume ouverte 0,6 s pour activer. Cette page est le client de référence de l'API WebSocket (docs/PROTOCOL.md).</p>
+  </div>
+  <aside>
+    <section><h2>Mode</h2><div class="row" id="modes"></div></section>
+    <section><h2>Contrôle</h2><div class="row">
+      <button data-send='{"type":"toggle_pause"}'>Pause / reprise</button>
+      <button data-send='{"type":"engage"}'>Activer</button>
+      <button data-send='{"type":"disengage"}'>Désactiver</button>
+      <button id="previewBtn">Caméra</button>
+    </div></section>
+    <section><h2>Calibration du pointeur</h2><div class="row">
+      <button data-send='{"type":"calibrate","action":"start"}'>Démarrer</button>
+      <button data-send='{"type":"calibrate","action":"finish"}'>Terminer</button>
+      <button data-send='{"type":"calibrate","action":"reset"}'>Réinitialiser</button>
+    </div></section>
+    <section><h2>Écran (pointeur)</h2><div class="screen"><div class="cursor" id="cursor"></div></div></section>
+    <section><h2>Événements</h2><ol id="log"></ol></section>
+  </aside>
+</main>
+<script>
+const CONNECTIONS = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[0,17],[17,18],[18,19],[19,20]];
+const TOPICS = ["status", "frame", "gesture", "intent", "engagement", "calibration", "bindings", "error"];
+const $ = (id) => document.getElementById(id);
+// Servie par le moteur : même hôte. Embarquée dans l'app Tauri (ui/index.html) : moteur local par défaut.
+const ENGINE_HOST = /^https?:$/.test(location.protocol) && location.hostname !== "tauri.localhost" ? location.host : "127.0.0.1:8765";
+const canvas = $("canvas"), ctx = canvas.getContext("2d");
+let ws, previewOn = false, msgId = 0, sized = false;
+
+function send(obj) { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ id: ++msgId, ...obj })); }
+
+function log(text, cls) {
+  const li = document.createElement("li");
+  li.textContent = new Date().toLocaleTimeString() + "  " + text;
+  if (cls) li.className = cls;
+  const list = $("log");
+  list.prepend(li);
+  while (list.children.length > 60) list.lastChild.remove();
+}
+
+function drawFrame(frame) {
+  if (!sized && frame.size) {
+    canvas.width = frame.size[0]; canvas.height = frame.size[1];
+    $("stage").style.aspectRatio = frame.size[0] + " / " + frame.size[1];
+    sized = true;
+  }
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const hand = frame.hand;
+  const HINTS = { too_far: "rapprochez-vous", too_close: "reculez", near_edge: "revenez vers le centre", low_confidence: "détection hésitante" };
+  const hints = hand && hand.hints && hand.hints.length ? "  ·  " + hand.hints.map((h) => HINTS[h] || h).join(", ") : "";
+  $("pose").textContent = hand ? hand.pose.replaceAll("_", " ") + hints : "aucune main";
+  const cursor = $("cursor");
+  if (frame.pointer) {
+    cursor.style.display = "block";
+    cursor.style.left = (frame.pointer[0] * 100) + "%";
+    cursor.style.top = (frame.pointer[1] * 100) + "%";
+  }
+  if (!hand) return;
+  const pts = hand.landmarks.map(([x, y]) => [x * canvas.width, y * canvas.height]);
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = frame.engaged ? "#3fb950" : "#8b949e";
+  for (const [a, b] of CONNECTIONS) { ctx.beginPath(); ctx.moveTo(...pts[a]); ctx.lineTo(...pts[b]); ctx.stroke(); }
+  ctx.fillStyle = "#58a6ff";
+  for (const [x, y] of pts) { ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill(); }
+  if (hand.palm) {
+    ctx.fillStyle = "#d29922";
+    ctx.beginPath(); ctx.arc(hand.palm[0] * canvas.width, hand.palm[1] * canvas.height, 7, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+function setStatus(s) {
+  const label = s.paused ? "en pause" : s.calibrating ? "calibration" : s.engaged ? "actif" : "en veille";
+  $("engaged").textContent = label;
+  $("engaged").className = "pill " + (s.paused || s.calibrating ? "warn" : s.engaged ? "on" : "");
+  $("mode").textContent = "mode " + s.mode;
+  $("fps").textContent = s.fps + " fps";
+  document.querySelectorAll("#modes button").forEach((b) => b.classList.toggle("active", b.dataset.mode === s.mode));
+}
+
+function connect() {
+  const token = new URLSearchParams(location.search).get("token");
+  ws = new WebSocket(`ws://${ENGINE_HOST}/ws${token ? "?token=" + encodeURIComponent(token) : ""}`);
+  ws.onopen = () => { $("conn").textContent = "connecté"; $("conn").className = "pill on"; };
+  ws.onclose = () => { $("conn").textContent = "déconnecté"; $("conn").className = "pill warn"; setTimeout(connect, 1500); };
+  ws.onmessage = (event) => {
+    const m = JSON.parse(event.data);
+    switch (m.type) {
+      case "hello":
+        $("modes").innerHTML = "";
+        for (const mode of m.modes) {
+          const b = document.createElement("button");
+          b.textContent = mode; b.dataset.mode = mode;
+          b.onclick = () => send({ type: "set_mode", mode });
+          $("modes").append(b);
+        }
+        setStatus(m.status);
+        log(`connecté au moteur v${m.version} (protocole ${m.protocol})`);
+        break;
+      case "status": setStatus(m); break;
+      case "frame": drawFrame(m); break;
+      case "gesture": if (m.event !== "pose_end") log(`${m.event} ${m.pose || ""} ${m.direction || ""}`); break;
+      case "intent": if (m.kind !== "scroll") log(`→ ${m.command || m.kind}${m.repeat ? " (répétition)" : ""}`, "cmd"); break;
+      case "engagement": log(m.engaged ? "activé" : "désactivé"); break;
+      case "calibration": log(`calibration : ${m.state}${m.zone ? " " + JSON.stringify(m.zone) : ""}`); break;
+      case "bindings": log(`gestes du mode ${m.mode} mis à jour`); break;
+      case "preview": $("preview").src = "data:image/jpeg;base64," + m.jpeg; $("preview").hidden = false; break;
+      case "error": log("erreur : " + m.message); break;
+    }
+  };
+}
+
+document.querySelectorAll("[data-send]").forEach((b) => (b.onclick = () => send(JSON.parse(b.dataset.send))));
+$("previewBtn").onclick = () => {
+  previewOn = !previewOn;
+  $("previewBtn").classList.toggle("active", previewOn);
+  if (!previewOn) $("preview").hidden = true;
+  send({ type: "subscribe", topics: previewOn ? [...TOPICS, "preview"] : TOPICS });
+};
+connect();
+</script>
+</body>
+</html>

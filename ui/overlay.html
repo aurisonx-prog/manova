@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Manova · curseur main</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  /* Fenêtre de surcouche : transparente, plein écran, ne capte aucun clic. */
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  body.test { background: #f6f5f8; font: 15px/1.5 system-ui, sans-serif; color: #1b1a22; }
+  .test-panel { position: fixed; left: 24px; top: 24px; max-width: 420px; padding: 16px 18px; border-radius: 14px; background: #fff; border: 1px solid #e3e0ea; }
+  .test-panel code { font-size: 13px; background: #f1eff5; padding: 1px 5px; border-radius: 4px; }
+</style>
+<style id="mnv-css"></style>
+</head>
+<body>
+<!-- Hors Tauri (navigateur), ouvrir cette page avec ?test pour voir un fond et une aide. -->
+<script type="module">
+  import { mountHandCursor, HAND_CURSOR_CSS } from "./hand-cursor.js";
+  document.getElementById("mnv-css").textContent = HAND_CURSOR_CSS;
+
+  const q = new URLSearchParams(location.search);
+  if (q.has("test")) {
+    document.body.classList.add("test");
+    document.body.insertAdjacentHTML("beforeend", `<div class="test-panel">
+      <strong>Curseur main Manova · page de test</strong><br>
+      Lancez <code>horizonx demo --mode desktop</code>, puis regardez la main suivre la session simulée.
+      Avec une caméra : <code>horizonx run</code>.</div>`);
+  }
+
+  /**
+   * Pont avec l'app Tauri (src-tauri/src/lib.rs). Hors Tauri, rien n'est branché.
+   *  - cursorPos : position réelle du curseur système lue à ~120 Hz ; la main colle au curseur
+   *    que le moteur fait glisser (docs/HAND_CURSOR.md).
+   *  - onMessage / onClose : cache la flèche Windows tant que le contrôle est actif,
+   *    la rend sur veille, pause ou perte du moteur.
+   */
+  function tauriBridge() {
+    const invoke = window.__TAURI__?.core?.invoke;
+    if (!invoke) return {};
+
+    let lastPos = null;
+    setInterval(() => invoke("cursor_position").then((p) => { lastPos = p; }, () => {}), 8);
+
+    let hidden = false;
+    const hideSystemCursor = (hide) => {
+      if (hide === hidden) return;
+      hidden = hide;
+      invoke("set_cursor_hidden", { hidden: hide }).catch(() => {});
+    };
+
+    return {
+      cursorPos: () => lastPos,
+      onMessage: (msg) => {
+        if (msg.type === "engagement") hideSystemCursor(Boolean(msg.engaged));
+        else if (msg.type === "status") hideSystemCursor(Boolean(msg.engaged && !msg.paused));
+      },
+      onClose: () => hideSystemCursor(false),
+    };
+  }
+
+  const token = q.get("token");
+  mountHandCursor(document.body, {
+    url: q.get("ws") || "ws://127.0.0.1:8765/ws" + (token ? "?token=" + encodeURIComponent(token) : ""),
+    size: Number(q.get("size") || 24),   // 24 px = la flèche de Windows
+    assets: "./cursors",
+    ...tauriBridge(),
+  });
+</script>
+</body>
+</html>

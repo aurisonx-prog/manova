@@ -1,0 +1,19 @@
+{
+  "name": "manova",
+  "version": "0.1.0",
+  "private": true,
+  "author": "AurisonX",
+  "description": "Manova desktop app (Tauri 2) and hand-cursor overlay for the HorizonX gesture engine",
+  "type": "module",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "tauri": "tauri",
+    "test": "node --test tests/ui/",
+    "probe": "node --experimental-websocket scripts/probe-hand-cursor.mjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/api": "^2.12.5",
+    "@tauri-apps/cli": "^2.12.6"
+  }
+}
